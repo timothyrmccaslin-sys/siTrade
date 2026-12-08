@@ -1,0 +1,17 @@
+[package]
+name = "sitrade-engine"
+version = "0.1.0"
+edition = "2021"
+description = "siTrade trading engine: routing, pricing, fees, auth and portfolio math. Compiled to WebAssembly. Zero dependencies."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
