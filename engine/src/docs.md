@@ -69,12 +69,16 @@ Authenticated:
 - POST /v1/orders/preview  same body; returns the fill and fees without trading
 - GET  /v1/orders?limit=50  your filled orders, newest first
 - GET  /v1/keys | POST /v1/keys {label} | DELETE /v1/keys/{prefix}
+- DELETE /v1/account  {"confirm": "<your username>"}   (or ?confirm=<your username>)
+                      Permanently deletes your account, API keys, positions and trade
+                      history. The username becomes free again. Cannot be undone.
+                      -> 200 {"deleted":true,"username":"..."}
 
 ## Errors
 
 Non-2xx responses look like {"error":{"code":"insufficient_funds","message":"..."}}.
 Codes: bad_symbol, unknown_symbol, market_closed, insufficient_funds, insufficient_position,
-below_minimum, bad_size, unauthorized, username_taken, rate_limited, quote_unavailable.
+below_minimum, bad_size, unauthorized, confirm_required, username_taken, rate_limited, quote_unavailable.
 
 ## Fair use
 

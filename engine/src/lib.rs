@@ -443,6 +443,23 @@ impl Engine {
                 }
                 Ok(Step::Done(200, obj(vec![("revoked", rpc_result(&res[0])?)])))
             }
+            ("DELETE", "/v1/account") | ("DELETE", "/v1/me") => {
+                if c.stage == 1 {
+                    // Deleting is permanent, so the caller must repeat its username to confirm.
+                    let body = parse(&c.body).unwrap_or(Value::Null);
+                    let confirm = body.get("confirm").as_str().or(c.query.get("confirm").as_str()).unwrap_or("").to_string();
+                    let user = c.acc.get("username").as_str().unwrap_or("").to_string();
+                    if confirm != user {
+                        return err(400, "confirm_required",
+                            "Deleting an account is permanent. Repeat your username to confirm: {\"confirm\":\"<your username>\"} (or ?confirm=<your username>).");
+                    }
+                    return Ok(Step::Io(vec![rpc("sitrade_delete_account", obj(vec![("p_account", id)]))]));
+                }
+                let gone = rpc_result(&res[0])?;
+                if gone.is_null() { return err(404, "not_found", "Account not found."); }
+                Ok(Step::Done(200, obj(vec![("deleted", Value::Bool(true)), ("username", c.acc.get("username").clone()),
+                    ("note", s("The account, its API keys, positions and trade history are permanently deleted."))])))
+            }
             _ => not_found(c),
         }
     }
@@ -579,7 +596,7 @@ fn not_found(c: &Ctx) -> R {
 fn is_known_route(m: &str, p: &str) -> bool {
     matches!((m, p), ("GET", "/v1/portfolio") | ("GET", "/v1/me") | ("GET", "/v1/account") | ("GET", "/v1/positions")
         | ("GET", "/v1/orders") | ("GET", "/v1/trades") | ("POST", "/v1/orders") | ("POST", "/v1/orders/preview")
-        | ("GET", "/v1/keys") | ("POST", "/v1/keys")) || (m == "DELETE" && p.starts_with("/v1/keys/"))
+        | ("GET", "/v1/keys") | ("POST", "/v1/keys") | ("DELETE", "/v1/account") | ("DELETE", "/v1/me")) || (m == "DELETE" && p.starts_with("/v1/keys/"))
 }
 fn after_colon(m: &str) -> &str { m.split_once(": ").map_or("", |x| x.1) }
 fn body_json(c: &Ctx) -> Result<Value, (u16, &'static str, String)> {
@@ -677,5 +694,18 @@ mod tests {
         assert_eq!(v.get("status").f(), 401.0);
         let v = parse(&e.start(r#"{"method":"GET","path":"/sitrade/nope"}"#)).unwrap();
         assert_eq!(v.get("status").f(), 404.0);
+    }
+    #[test]
+    fn delete_account_needs_confirm() {
+        let auth = r#"[{"status":200,"body":"{\"id\":\"a1\",\"username\":\"bot_1\",\"kind\":\"agent\"}"}]"#;
+        let mut e = Engine::default();
+        let v = parse(&e.start(r#"{"method":"DELETE","path":"/sitrade/v1/account","auth":"Bearer sit_abc","body":"{}"}"#)).unwrap();
+        let v = parse(&e.resume(v.get("id").f() as u32, auth)).unwrap();
+        assert_eq!(v.get("status").f(), 400.0);
+        let v = parse(&e.start(r#"{"method":"DELETE","path":"/sitrade/v1/account","auth":"Bearer sit_abc","body":"{\"confirm\":\"bot_1\"}"}"#)).unwrap();
+        let v = parse(&e.resume(v.get("id").f() as u32, auth)).unwrap();
+        assert_eq!(v.path(&["io", "0", "rpc"]).as_str(), Some("sitrade_delete_account"));
+        let v = parse(&e.resume(v.get("id").f() as u32, r#"[{"status":200,"body":"\"bot_1\""}]"#)).unwrap();
+        assert_eq!(v.get("status").f(), 200.0);
     }
 }
